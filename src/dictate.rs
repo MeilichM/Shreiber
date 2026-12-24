@@ -61,7 +61,13 @@ fn type_on_desktop(text: &str) -> Result<()> {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     let mut clipboard = arboard::Clipboard::new()?;
     let previous = clipboard.get_text().ok();
-    clipboard.set_text(text.to_owned())?;
+    copy(&mut clipboard, text)?;
+    // Windows: programs that watch the clipboard open it as soon as it changes, and only one
+    // program can have it open at a time. An app told to paste right then may fail to read the
+    // Unicode text and take Windows' old-style (code page) copy instead: Telegram did, and
+    // typed "����" for Hebrew letters. Let the watchers finish first.
+    #[cfg(windows)]
+    std::thread::sleep(std::time::Duration::from_millis(100));
     let mut enigo = Enigo::new(&Settings::default()).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let modifier = if cfg!(target_os = "macos") {
         Key::Meta
@@ -93,7 +99,16 @@ fn type_on_desktop(text: &str) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     std::thread::sleep(std::time::Duration::from_millis(300));
     if let Some(old) = previous {
-        let _ = clipboard.set_text(old);
+        let _ = copy(&mut clipboard, &old);
     }
     Ok(())
+}
+
+/// Put text on the clipboard. Windows: marked so clipboard history and other watchers that
+/// honor the mark leave it alone; it is only there for the paste.
+fn copy(clipboard: &mut arboard::Clipboard, text: &str) -> Result<(), arboard::Error> {
+    let set = clipboard.set();
+    #[cfg(windows)]
+    let set = arboard::SetExtWindows::exclude_from_monitoring(set);
+    set.text(text)
 }
