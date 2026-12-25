@@ -19,8 +19,16 @@ The [README](https://github.com/MeilichM/Shreiber#download) shows how to get pas
 recording; TripleU's speech models (Frontier 7B, v3 and v4, Whisper, Omnilingual); push-to-talk that types Yiddish into any
 program (F9 by default); opt-in Contribute; light and dark mode.
 
-**New in 0.9.11: downloading speech models works again.** TripleU's project moved from GitHub to
-GitLab, and Shreiber was still looking for the models at the old address. The version jumps from
+**New in 0.9.12: pick your first speech model.**
+- The first screen now has a drop-down of every speech model with its size, instead of only the
+  5.9 GB one. The smallest, Whisper-turbo (575 MB), is picked already, so you can start soon and
+  download any other model later from the **Model** menu.
+- **"Download stopped early" is fixed.** When the connection drops during a model download, the
+  app reconnects by itself and carries on from where it was.
+- The speech engine is the same as in 0.9.11 (3Yiddish 0.9.11).
+
+**0.9.11: downloading speech models works again.** TripleU's project moved from GitHub to
+GitLab, and Shreiber was still looking for the models at the old address. The version jumped from
 0.9.8 to match the 3Yiddish release this one is caught up with.
 - **If you could not get a model, update.** Models you already have are not affected.
 - Downloading models and sending contributions work on computers with a web filter that uses its
