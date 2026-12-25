@@ -31,6 +31,11 @@ GitLab, and Shreiber was still looking for the models at the old address. The ve
 - Push-to-talk on Windows waits for clipboard programs before it pastes, so the text no longer
   comes out as ���� in some apps.
 
+**A new logo of its own.** Shreiber now has its own mark, a quill that opens into sound bars, in the
+app, the taskbar and the tray. We don't want Shreiber to be a look-alike of 3Yiddish, or to take
+credit for TripleU's work in any way, shape or form. The speech models and the engine are his, and
+Shreiber says so in the README, in the app's credits and here.
+
 **0.9.8: TripleU's newest speech models.** Shreiber's version now matches the
 3Yiddish engine it is built on.
 - **Frontier v4** and **Frontier v3** in the model menu. v3 is the best at loshn koydesh. Each is
