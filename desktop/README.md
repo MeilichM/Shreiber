@@ -76,4 +76,6 @@ pip install --target $env:USERPROFILE\.ninja ninja
 - `src/App.tsx`: the main screen. `src/components/`: voice notes, the composer, first-run
   setup, settings.
 - `src/components/ui/`: shadcn components (copied in, edit freely).
-- `app-icon.svg`: the icon; `npx tauri icon app-icon.svg` regenerates `src-tauri/icons/`.
+- `app-icon.svg` is the main (dark) icon; `brand/` has the light one, the small-size drawings
+  and the tray's quill. `node scripts/icons.mjs` regenerates `src-tauri/icons/` from them.
+- `src-tauri/src/icon.rs`: the tray's quill, and the Windows icons that follow light and dark mode.

@@ -555,7 +555,7 @@ export default function App() {
         className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         aria-label="Shreiber: back to Transcribe"
       >
-        <Wordmark className="h-4" />
+        <Wordmark className="h-5" />
       </button>
       {/* The model tag opens a menu: the installed models to switch between (when there is more
           than one), and the check for a newer model. */}

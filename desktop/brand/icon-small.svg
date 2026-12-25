@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -200 400 400">
+  <!-- Shreiber: the dark icon with fewer, thicker bars, for 32 pixels and less. -->
+  <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="-200" y1="-200" x2="200" y2="200"><stop stop-color="#12152B"/><stop offset="1" stop-color="#1B2148"/></linearGradient>
+  <rect x="-200" y="-200" width="400" height="400" rx="92" fill="url(#bg)"/>
+  <radialGradient id="glow0" gradientUnits="userSpaceOnUse" cx="210" cy="-200" r="340"><stop stop-color="#4C62C9" stop-opacity="0.75"/><stop offset=".5" stop-color="#4C62C9" stop-opacity="0.32"/><stop offset="1" stop-color="#4C62C9" stop-opacity="0"/></radialGradient>
+  <rect x="-200" y="-200" width="400" height="400" rx="92" fill="url(#glow0)"/>
+  <radialGradient id="glow1" gradientUnits="userSpaceOnUse" cx="-215" cy="225" r="230"><stop stop-color="#FFCDB2" stop-opacity="0.42"/><stop offset=".5" stop-color="#FFCDB2" stop-opacity="0.18"/><stop offset="1" stop-color="#FFCDB2" stop-opacity="0"/></radialGradient>
+  <rect x="-200" y="-200" width="400" height="400" rx="92" fill="url(#glow1)"/>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="-110" y1="130" x2="120" y2="-140"><stop offset="0" stop-color="#FFD5BF"/><stop offset="0.5" stop-color="#D3DBFC"/><stop offset="1" stop-color="#9DB0F5"/></linearGradient>
+  <g fill="url(#ink)" stroke="url(#ink)" stroke-linejoin="round" transform="translate(-2 2) scale(1.16)">
+    <path d="M-132 140L-127.9 126.4L-123.8 113.7L-119.7 101.7L-115.6 90.5L-111.5 79.9L-107.4 70.1L-103.3 60.8L-99.2 52.2L-95.1 44.1L-91 36.5L-86.9 29.3L-82.8 22.6L-78.7 16.3L-74.6 10.3L-70.5 4.7L-66.4 -0.5L-62.3 -5.5L-58.2 -10.2L-54.1 -14.6L-50 -18.7L-50 84.2L-54.1 85.1L-58.2 86.2L-62.3 87.3L-66.4 88.6L-70.5 89.9L-74.6 91.4L-78.7 93.1L-82.8 94.9L-86.9 96.9L-91 99.2L-95.1 101.7L-99.2 104.5L-103.3 107.5L-107.4 110.9L-111.5 114.6L-115.6 118.8L-119.7 123.3L-123.8 128.4L-127.9 133.9L-132 140z" stroke="none"/>
+    <path d="M-38.5 -24.7L-32.8 -29.3L-27.1 -33.5L-21.3 -37.4L-15.6 -40.9L-15.6 72.9L-21.3 74L-27.1 75.1L-32.8 76.2L-38.5 77.3z" stroke-width="9"/>
+    <path d="M2.9 -50.5L7.8 -52.6L12.7 -54.7L17.6 -56.6L22.4 -58.5L22.4 62.8L17.6 64.5L12.7 66.1L7.8 67.5L2.9 68.8z" stroke-width="9"/>
+    <path d="M43.4 -66.2L47.5 -67.6L51.5 -69.1L55.6 -70.6L59.6 -72.1L59.6 43.2L55.6 46.1L51.5 48.8L47.5 51.3L43.4 53.7z" stroke-width="9"/>
+    <path d="M83.1 -82.1L86.4 -83.7L89.6 -85.3L92.8 -87.1L96 -88.9L96 5.7L92.8 10L89.6 14.1L86.4 18L83.1 21.7z" stroke-width="9"/>
+    <path d="M122 -108.6L124.4 -111L126.7 -113.5L129.1 -116.3L131.5 -119.2L131.5 -72.4L129.1 -63.7L126.7 -56L124.4 -49.1L122 -42.8z" stroke-width="9"/>
+  </g>
+</svg>

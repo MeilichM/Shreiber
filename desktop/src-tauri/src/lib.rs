@@ -3,6 +3,7 @@
 //! no terminal. Nothing is sent anywhere unless the person says yes to sharing or presses
 //! Send under Contribute (`contribute.rs`).
 mod contribute;
+mod icon;
 mod permissions;
 mod pill;
 mod ptt;
@@ -792,42 +793,6 @@ fn hide_window(window: &tauri::Window) {
     let _ = window.app_handle().set_dock_visibility(false);
 }
 
-/// The menu bar icon on macOS: the app icon's pixel shin (ש) with its dot, as a template image
-/// (black on transparent; macOS draws it white or black to match the bar and the other icons).
-/// The icon is 18 points tall (36 pixels at 2x); like most menu bar icons the drawing is about
-/// 14 points of it, centred: each pixel is 3x3, so the 9 rows are 27 pixels, sharp.
-#[cfg(target_os = "macos")]
-fn menu_bar_icon() -> tauri::image::Image<'static> {
-    const ROWS: [&str; 9] = [
-        ".........#",
-        "..........",
-        "##..##..##",
-        ".#...#...#",
-        ".#...#...#",
-        ".#..#....#",
-        ".#.#.....#",
-        ".##.....#.",
-        ".#######..",
-    ];
-    const CELL: usize = 3;
-    const TOP: usize = (36 - ROWS.len() * CELL) / 2;
-    let (w, h) = (ROWS[0].len() * CELL, 36);
-    let mut rgba = vec![0u8; w * h * 4];
-    for (r, row) in ROWS.iter().enumerate() {
-        for (c, b) in row.bytes().enumerate() {
-            if b != b'#' {
-                continue;
-            }
-            for y in TOP + r * CELL..TOP + (r + 1) * CELL {
-                for x in c * CELL..(c + 1) * CELL {
-                    rgba[(y * w + x) * 4 + 3] = 255;
-                }
-            }
-        }
-    }
-    tauri::image::Image::new_owned(rgba, w as u32, h as u32)
-}
-
 /// The tray icon: it keeps push-to-talk reachable while the window is closed.
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Shreiber", true, None::<&str>)?;
@@ -853,14 +818,8 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
                 show_window(tray.app_handle());
             }
         });
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon(menu_bar_icon()).icon_as_template(true);
-    }
-    #[cfg(not(target_os = "macos"))]
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
+    // macOS draws a template image black or white, to match its menu bar.
+    builder = builder.icon(icon::tray()).icon_as_template(cfg!(target_os = "macos"));
     builder.build(app)?;
     Ok(())
 }
@@ -894,6 +853,8 @@ pub fn run() {
         .manage(Arc::new(Core::default()))
         .setup(|app| {
             tray(app)?;
+            #[cfg(windows)]
+            icon::follow_theme(app.handle());
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             move_autostart(app.handle());
             // On Windows the header draws the window buttons itself (window-controls.tsx),
