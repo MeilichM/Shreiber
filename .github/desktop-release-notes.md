@@ -1,5 +1,5 @@
 Shreiber: speak Yiddish, get Yiddish text, entirely on your own computer. Free, with no account,
-no tokens and no credits. Built on [3Yiddish](https://github.com/TripleU613/3Yiddish) by TripleU613.
+no tokens and no credits. Built on [3Yiddish](https://gitlab.com/TripleU613/3Yiddish) by TripleU613.
 
 **Which file?**
 
@@ -19,7 +19,19 @@ The [README](https://github.com/MeilichM/Shreiber#download) shows how to get pas
 recording; TripleU's speech models (Frontier 7B, v3 and v4, Whisper, Omnilingual); push-to-talk that types Yiddish into any
 program (F9 by default); opt-in Contribute; light and dark mode.
 
-**New in 0.9.8: TripleU's newest speech models.** Shreiber's version now matches the
+**New in 0.9.11: downloading speech models works again.** TripleU's project moved from GitHub to
+GitLab, and Shreiber was still looking for the models at the old address. The version jumps from
+0.9.8 to match the 3Yiddish release this one is caught up with.
+- **If you could not get a model, update.** Models you already have are not affected.
+- Downloading models and sending contributions work on computers with a web filter that uses its
+  own certificate.
+- When something is in the way, the app says what: a web filter, too many downloads from one
+  network, or no internet.
+- A model download that stalls stops with a message; trying again picks up where it left off.
+- Push-to-talk on Windows waits for clipboard programs before it pastes, so the text no longer
+  comes out as ���� in some apps.
+
+**0.9.8: TripleU's newest speech models.** Shreiber's version now matches the
 3Yiddish engine it is built on.
 - **Frontier v4** and **Frontier v3** in the model menu. v3 is the best at loshn koydesh. Each is
   an 8.6 GB download and slower than Frontier 7B, so a graphics card helps. Frontier 7B stays the

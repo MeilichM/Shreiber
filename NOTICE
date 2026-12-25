@@ -1,5 +1,5 @@
 Shreiber
-Shreiber is built on 3Yiddish (https://github.com/TripleU613/3Yiddish) by TripleU613,
+Shreiber is built on 3Yiddish (https://gitlab.com/TripleU613/3Yiddish) by TripleU613,
 and is distributed under the same license.
 
 Required Notice: Copyright (c) 2026 TripleU613.
@@ -11,13 +11,13 @@ datasets and third-party materials retain their own terms. The prior CC BY-NC-SA
 The Transcribe models are fine-tunes of third-party models whose licenses
 require these notices to accompany them:
 
-- Frontier v3 (14.5B Speech-LLM): Acoustic encoder fine-tuned from Meta Omnilingual
+- Frontier v3 and v4 (14.5B Speech-LLMs): Acoustic encoder fine-tuned from Meta Omnilingual
   ASR LLM 7B v2 (`facebook/omniASR-LLM-7B-v2`), Apache License 2.0, Copyright 2025
   (c) Meta Platforms, Inc. and affiliates (see licenses/omnilingual-asr-Apache-2.0.txt),
   combined with `Yiddish-NLP/MameLoshnLM` (8B Yiddish language model, CC BY-NC 4.0),
   built on Llama 3.1 (Llama 3.1 Community License Agreement, Copyright (c) Meta
   Platforms, Inc. All Rights Reserved).
-- Dataset v3 attributions: includes non-commercial spoken-Yiddish corpus materials
+- Dataset v3 and v4 attributions: includes non-commercial spoken-Yiddish corpus materials
   from Columbia University's Corpus of Spoken Yiddish in Europe (CSYE, CC BY-NC-SA
   4.0 / USC Shoah Foundation non-commercial research use).
 - Frontier 7B: Meta Omnilingual ASR LLM 7B v2 (`facebook/omniASR-LLM-7B-v2`),

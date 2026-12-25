@@ -11,9 +11,11 @@ queue).
 - **Check the engine:** `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
 - **Check the app:** in `desktop/`, `npm run build`, then in `desktop/src-tauri/`,
   `cargo clippy -- -D warnings`. CI runs both on Windows, macOS and Linux.
-- **Models** come from the [3Yiddish](https://github.com/TripleU613/3Yiddish) project: the
+- **Models** come from the [3Yiddish](https://gitlab.com/TripleU613/3Yiddish) project: the
   Frontier 7B weights are on Hugging Face (`TripleU613/3Yiddish-Frontier-7B`) and the app finds
   the current model through 3Yiddish's `model-latest` release.
+- **Version numbers** follow 3Yiddish: Shreiber 0.9.11 is caught up with 3Yiddish 0.9.11
+  (`ENGINE_VERSION` in `src/model.rs` says the same).
 - **Releases:** set the same version in `desktop/package.json`, `desktop/src-tauri/Cargo.toml`
   and `Cargo.toml`, then push a `desktop-vX.Y.Z` tag. The *Desktop release* workflow builds
   every installer and makes a draft release with `.github/desktop-release-notes.md` as its text.

@@ -2280,7 +2280,10 @@ extern "C" frontier_ctx * frontier_load(
     auto fctx = std::make_unique<frontier_ctx>();
 
     const int64_t arch_k = gguf_find_key(gctx, "general.architecture");
-    const char * arch_s = (arch_k >= 0) ? gguf_get_val_str(gctx, arch_k) : nullptr;
+    const char * arch_s =
+        (arch_k >= 0 && gguf_get_kv_type(gctx, arch_k) == GGUF_TYPE_STRING)
+            ? gguf_get_val_str(gctx, arch_k)
+            : nullptr;
     if (!arch_s || (std::strcmp(arch_s, "omnilingual_wav2vec2_llama") != 0 &&
                     std::strcmp(arch_s, "yiddish_speech_llm_llama3") != 0)) {
         cleanup_gguf();
@@ -3933,40 +3936,115 @@ bool ends_with(const std::string & s, const char * suffix) {
     return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
 }
 
+std::string gguf_ftype_label(uint32_t ftype) {
+    switch (ftype) {
+        case 0:  return "F32";
+        case 1:  return "F16";
+        case 2:  return "Q4_0";
+        case 3:  return "Q4_1";
+        case 7:  return "Q8_0";
+        case 8:  return "Q5_0";
+        case 9:  return "Q5_1";
+        case 10: return "Q2_K";
+        case 11: return "Q3_K_S";
+        case 12: return "Q3_K_M";
+        case 13: return "Q3_K_L";
+        case 14: return "Q4_K_S";
+        case 15: return "Q4_K_M";
+        case 16: return "Q5_K_S";
+        case 17: return "Q5_K_M";
+        case 18: return "Q6_K";
+        case 25: return "IQ4_NL";
+        case 30: return "IQ4_XS";
+        case 32: return "BF16";
+        default: return std::to_string(ftype);
+    }
+}
+
+std::string get_file_type_kv(const gguf_context * ctx, uint32_t * out_ftype, bool * has_ftype) {
+    *out_ftype = 0;
+    *has_ftype = false;
+
+    const std::string preset = get_str_kv_or(ctx, "frontier.file_type", "");
+    std::string legacy_str;
+
+    const int64_t idx = gguf_find_key(ctx, "general.file_type");
+    if (idx >= 0) {
+        const enum gguf_type t = gguf_get_kv_type(ctx, idx);
+        if (t == GGUF_TYPE_UINT32) {
+            *out_ftype = gguf_get_val_u32(ctx, idx);
+            *has_ftype = true;
+        } else if (t == GGUF_TYPE_INT32) {
+            const int32_t v = gguf_get_val_i32(ctx, idx);
+            if (v >= 0) {
+                *out_ftype = static_cast<uint32_t>(v);
+                *has_ftype = true;
+            }
+        } else if (t == GGUF_TYPE_STRING) {
+            const char * v = gguf_get_val_str(ctx, idx);
+            if (v) {
+                legacy_str = v;
+            }
+        }
+    }
+
+    if (!preset.empty()) {
+        return preset;
+    }
+    if (!legacy_str.empty()) {
+        return legacy_str;
+    }
+    if (*has_ftype) {
+        return gguf_ftype_label(*out_ftype);
+    }
+    return "unknown";
+}
+
 bool parse_quant_preset(
     const char * preset,
     enum ggml_type * enc_type,
     enum ggml_type * dec_type,
-    enum ggml_type * emb_type) {
+    enum ggml_type * emb_type,
+    uint32_t * gguf_ftype) {
     if (!preset) {
         return false;
     }
+    // Standard llama.cpp enum llama_ftype values for GGUF general.file_type (u32).
+    // Hybrid presets use the closest main quant type.
+    constexpr uint32_t kFtypeQ8_0   = 7;
+    constexpr uint32_t kFtypeQ4_K_M = 15;
+    constexpr uint32_t kFtypeQ5_K_M = 17;
+    constexpr uint32_t kFtypeQ6_K   = 18;
+    constexpr uint32_t kFtypeIQ4_NL = 25;
+    constexpr uint32_t kFtypeIQ4_XS = 30;
     struct PresetSpec {
         const char * name;
         enum ggml_type enc;
         enum ggml_type dec;
         enum ggml_type emb;
+        uint32_t ftype;
     };
     static const PresetSpec kPresets[] = {
-        {"q8_0",           GGML_TYPE_Q8_0,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"hybrid_q6_k",    GGML_TYPE_Q6_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"q6_k",           GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K,   GGML_TYPE_COUNT},
-        {"hybrid_q5_k",    GGML_TYPE_Q5_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"q5_k",           GGML_TYPE_Q5_K,   GGML_TYPE_Q5_K,   GGML_TYPE_COUNT},
-        {"hybrid_q4_k",    GGML_TYPE_Q4_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"hybrid_q4_k_q6", GGML_TYPE_Q4_K,   GGML_TYPE_Q6_K,   GGML_TYPE_COUNT},
-        {"hybrid_iq4_xs",  GGML_TYPE_IQ4_XS, GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"hybrid_iq4_nl",  GGML_TYPE_IQ4_NL, GGML_TYPE_Q8_0,   GGML_TYPE_COUNT},
-        {"v3_q6_k",        GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K},
-        {"v3_q5_k_m",      GGML_TYPE_Q5_K,   GGML_TYPE_Q5_K,   GGML_TYPE_Q6_K},
-        {"v3_q4_k_m",      GGML_TYPE_Q4_K,   GGML_TYPE_Q4_K,   GGML_TYPE_Q6_K},
-        {"v3_iq4_xs",      GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_XS, GGML_TYPE_Q6_K},
+        {"q8_0",           GGML_TYPE_Q8_0,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeQ8_0},
+        {"hybrid_q6_k",    GGML_TYPE_Q6_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeQ6_K},
+        {"q6_k",           GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K,   GGML_TYPE_COUNT, kFtypeQ6_K},
+        {"hybrid_q5_k",    GGML_TYPE_Q5_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeQ5_K_M},
+        {"q5_k",           GGML_TYPE_Q5_K,   GGML_TYPE_Q5_K,   GGML_TYPE_COUNT, kFtypeQ5_K_M},
+        {"hybrid_q4_k",    GGML_TYPE_Q4_K,   GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeQ4_K_M},
+        {"hybrid_q4_k_q6", GGML_TYPE_Q4_K,   GGML_TYPE_Q6_K,   GGML_TYPE_COUNT, kFtypeQ4_K_M},
+        {"hybrid_iq4_xs",  GGML_TYPE_IQ4_XS, GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeIQ4_XS},
+        {"hybrid_iq4_nl",  GGML_TYPE_IQ4_NL, GGML_TYPE_Q8_0,   GGML_TYPE_COUNT, kFtypeIQ4_NL},
+        {"v3_q6_k",        GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K,   GGML_TYPE_Q6_K,  kFtypeQ6_K},
+        {"v3_q5_k_m",      GGML_TYPE_Q5_K,   GGML_TYPE_Q5_K,   GGML_TYPE_Q6_K,  kFtypeQ5_K_M},
+        {"v3_q4_k_m",      GGML_TYPE_Q4_K,   GGML_TYPE_Q4_K,   GGML_TYPE_Q6_K,  kFtypeQ4_K_M},
+        {"v3_iq4_xs",      GGML_TYPE_IQ4_XS, GGML_TYPE_IQ4_XS, GGML_TYPE_Q6_K,  kFtypeIQ4_XS},
     };
     for (const auto & p : kPresets) {
         if (std::strcmp(preset, p.name) == 0) {
             *enc_type = p.enc;
             *dec_type = p.dec;
             *emb_type = p.emb;
+            *gguf_ftype = p.ftype;
             return true;
         }
     }
@@ -4070,7 +4148,9 @@ extern "C" int frontier_inspect_gguf(
 
     const std::string arch = get_str_kv_or(gctx, "general.architecture", "unknown");
     const std::string name = get_str_kv_or(gctx, "general.name", "");
-    const std::string file_type = get_str_kv_or(gctx, "general.file_type", "unknown");
+    uint32_t file_type_id = 0;
+    bool has_file_type_id = false;
+    const std::string file_type = get_file_type_kv(gctx, &file_type_id, &has_file_type_id);
     const std::string lang_code = get_str_kv_or(gctx, "frontier.lang_code", "");
     int32_t enc_layers = 0, dec_layers = 0, vocab_size = 0;
     get_u32_kv(gctx, "frontier.enc_layers", &enc_layers);
@@ -4113,6 +4193,9 @@ extern "C" int frontier_inspect_gguf(
     json += "\"architecture\":\"" + json_escape(arch) + "\"";
     json += ",\"name\":\"" + json_escape(name) + "\"";
     json += ",\"file_type\":\"" + json_escape(file_type) + "\"";
+    if (has_file_type_id) {
+        json += ",\"file_type_id\":" + std::to_string(file_type_id);
+    }
     json += ",\"lang_code\":\"" + json_escape(lang_code) + "\"";
     json += ",\"enc_layers\":" + std::to_string(enc_layers);
     json += ",\"dec_layers\":" + std::to_string(dec_layers);
@@ -4157,7 +4240,8 @@ extern "C" int frontier_quantize_gguf(
     enum ggml_type enc_type = GGML_TYPE_Q8_0;
     enum ggml_type dec_type = GGML_TYPE_Q8_0;
     enum ggml_type emb_type = GGML_TYPE_COUNT;
-    if (!parse_quant_preset(preset, &enc_type, &dec_type, &emb_type)) {
+    uint32_t gguf_ftype = 7;
+    if (!parse_quant_preset(preset, &enc_type, &dec_type, &emb_type, &gguf_ftype)) {
         set_err(
             err_buf,
             err_cap,
@@ -4208,7 +4292,12 @@ extern "C" int frontier_quantize_gguf(
     }
 
     gguf_set_kv(out_gguf, in_gguf);
-    gguf_set_val_str(out_gguf, "general.file_type", preset);
+    // Replace any inherited string-typed general.file_type with a standard u32 ftype,
+    // and store the Frontier preset name separately under frontier.file_type.
+    gguf_remove_key(out_gguf, "general.file_type");
+    gguf_set_val_u32(out_gguf, "general.file_type", gguf_ftype);
+    gguf_remove_key(out_gguf, "frontier.file_type");
+    gguf_set_val_str(out_gguf, "frontier.file_type", preset);
 
     struct TensorPlan {
         int64_t idx;

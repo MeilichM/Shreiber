@@ -457,10 +457,7 @@ pub async fn send(queue: &Queue, relay: &str, all: bool, still_on: fn() -> bool)
     }
     let _unlock = Unlock(lock);
     // A client of its own: the app's carries the local service's key, which stays home.
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-    else {
+    let Ok(client) = crate::http::uploads() else {
         return 0;
     };
     let mut sent = 0;

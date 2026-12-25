@@ -1997,6 +1997,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "rustls-native-certs",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -3887,6 +3888,7 @@ dependencies = [
  "pin-project-lite",
  "quinn",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -5398,7 +5400,7 @@ dependencies = [
 
 [[package]]
 name = "three-yiddish"
-version = "0.9.8"
+version = "0.9.11"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5423,7 +5425,7 @@ dependencies = [
 
 [[package]]
 name = "three-yiddish-desktop"
-version = "0.9.8"
+version = "0.9.11"
 dependencies = [
  "anyhow",
  "ashpd",

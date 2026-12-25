@@ -249,10 +249,7 @@ pub(crate) async fn send_takes(name: String, core: Shared<'_>) -> Out<Value> {
         return Err("Give a name, up to 40 letters (any name will do).".into());
     }
     let _ = std::fs::write(paths::contributor_name(), &name);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(fail)?;
+    let client = three_yiddish::http::uploads().map_err(fail)?;
     let unsent = || -> Out<Vec<freebench::Take>> {
         let _guard = core.contribute.store.lock().map_err(fail)?;
         store().unsent().map_err(fail)
@@ -311,10 +308,10 @@ async fn send_round(client: &reqwest::Client, name: &str, takes: &[freebench::Ta
         .send()
         .await
         .map_err(|e| {
-            if e.is_timeout() || e.is_connect() {
-                "Could not reach 3Yiddish. Check the internet connection and try again.".to_owned()
-            } else {
-                format!("Sending failed: {e}")
+            let error = anyhow::Error::from(e);
+            match three_yiddish::http::explain(&error) {
+                Some(why) => format!("Could not reach 3Yiddish. {why}"),
+                None => format!("Sending failed: {error}"),
             }
         })?;
     let status = response.status();

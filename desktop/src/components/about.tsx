@@ -1,7 +1,9 @@
 /** What Shreiber is built on (the repository's NOTICE), and each one's license. */
 const CREDITS: [name: string, license: string][] = [
   ["3Yiddish, © 2026 TripleU613", "PolyForm Noncommercial 1.0.0"],
-  ["Meta Omnilingual ASR LLM 7B v2, © 2025 Meta Platforms, Inc. (the Frontier 7B model)", "Apache 2.0"],
+  ["Meta Omnilingual ASR LLM 7B v2, © 2025 Meta Platforms, Inc. (the Frontier models)", "Apache 2.0"],
+  ["MameLoshnLM, by Yiddish-NLP (Frontier v3 and v4)", "CC BY-NC 4.0"],
+  ["Llama 3.1, © Meta Platforms, Inc. (Frontier v3 and v4)", "Llama 3.1 Community License"],
   ["OpenAI Whisper large-v3-turbo, © 2022 OpenAI (the Whisper-based model)", "MIT"],
   ["Meta Omnilingual ASR (CTC 1B v2), © 2025 Meta Platforms, Inc. (the Omnilingual-based model)", "Apache 2.0"],
   ["ivrit-ai/yi-whisper-large-v3-turbo, by ivrit.ai (models up to 2026.11.11)", "Apache 2.0"],

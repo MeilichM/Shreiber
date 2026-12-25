@@ -1,6 +1,6 @@
-//! The Transcribe model store. GitHub hosts the published models under the release tag
-//! `model-latest`: `model.json` there is the main model (version, files, sizes, SHA-256 sums)
-//! and names, in `also`, the same kind of file for each further model.
+//! The Transcribe model store. TripleU publishes the models under the release tag
+//! `model-latest` (see `SOURCES`): `model.json` there is the main model (version, files, sizes,
+//! SHA-256 sums) and names, in `also`, the same kind of file for each further model.
 //! Locally: models/<version>/ holds the files, models/current names the active version,
 //! models/previous the one before it (kept for an instant rollback) and models/index the
 //! versions that were published at the last download (kept, and offered for switching).
@@ -14,10 +14,15 @@ use std::{
 
 /// The 3Yiddish release this engine matches. A published model's `min_app_version` counts in
 /// 3Yiddish versions, not Shreiber's own: raise this when TripleU's engine is brought over.
-pub const ENGINE_VERSION: &str = "0.9.8";
+pub const ENGINE_VERSION: &str = "0.9.11";
 
-pub const DEFAULT_INDEX: &str =
-    "https://github.com/TripleU613/3Yiddish/releases/download/model-latest/model.json";
+/// Where the published models are, tried in this order: 3Yiddish's own address, which TripleU
+/// points at wherever the files are, then the GitLab release itself.
+const SOURCES: [&str; 2] = [
+    "https://3yiddish.tripleu.org/dl/model-latest",
+    "https://gitlab.com/TripleU613/3Yiddish/-/releases/model-latest/downloads",
+];
+const INDEX: &str = "model.json";
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Manifest {
@@ -80,8 +85,16 @@ fn index_overridden() -> bool {
     std::env::var_os("THREE_YIDDISH_MODEL_INDEX").is_some()
 }
 
-fn index_url() -> String {
-    std::env::var("THREE_YIDDISH_MODEL_INDEX").unwrap_or_else(|_| DEFAULT_INDEX.into())
+/// The folders to look in for the index and its files, and the index's name there.
+/// `$THREE_YIDDISH_MODEL_INDEX` names another index (tests).
+fn sources() -> (Vec<String>, String) {
+    match std::env::var("THREE_YIDDISH_MODEL_INDEX") {
+        Ok(index) => {
+            let (base, name) = index.rsplit_once('/').unwrap_or((&index, INDEX));
+            (vec![base.to_owned()], name.to_owned())
+        }
+        Err(_) => (SOURCES.map(str::to_owned).to_vec(), INDEX.to_owned()),
+    }
 }
 
 /// Models bundled in the repository's `models/latest.json` (used offline or before the remote
@@ -323,44 +336,50 @@ pub(crate) fn version_newer(have: &str, want: &str) -> bool {
     parse(want) > parse(have)
 }
 
-/// A download error in one plain line: no connection is said as such, without the chain of
-/// causes underneath it.
+/// A download error in one plain line: no connection or a web filter is said as such, without
+/// the chain of causes underneath it.
 pub fn plain_error(error: &anyhow::Error) -> String {
-    let offline = error.chain().any(|cause| {
-        cause
-            .downcast_ref::<reqwest::Error>()
-            .is_some_and(|e| e.is_connect() || e.is_timeout())
-    });
-    if offline {
-        "No internet connection; try again later.".into()
-    } else {
-        format!("{error:#}")
+    crate::http::explain(error).map_or_else(|| format!("{error:#}"), Into::into)
+}
+
+/// Try each address until one works; when none does, the first one's error is the one told.
+fn first_working<T>(urls: &[String], mut get: impl FnMut(&str) -> Result<T>) -> Result<T> {
+    let mut first = None;
+    for url in urls {
+        match get(url) {
+            Ok(got) => return Ok(got),
+            Err(error) => first = first.or(Some(error)),
+        }
     }
+    Err(first.unwrap_or_else(|| anyhow::anyhow!("No download address")))
+}
+
+fn in_each(bases: &[String], name: &str) -> Vec<String> {
+    bases.iter().map(|base| format!("{base}/{name}")).collect()
+}
+
+fn read_index(bases: &[String], name: &str) -> Result<Manifest> {
+    first_working(&in_each(bases, name), |url| {
+        serde_json::from_reader(http_get(url)?.take(1024 * 1024))
+            .context("The model index is not valid")
+    })
 }
 
 /// The published models this build can run: where their files are, and the main one first.
-fn published() -> Result<(String, Vec<Manifest>)> {
+fn published() -> Result<(Vec<String>, Vec<Manifest>)> {
     let overridden = index_overridden();
-    let index = index_url();
-    let base = index
-        .rsplit_once('/')
-        .map_or(index.as_str(), |(b, _)| b)
-        .to_owned();
-    let read = |url: &str| -> Result<Manifest> {
-        serde_json::from_reader(http_get(url)?.take(1024 * 1024))
-            .context("The model index is not valid")
-    };
-    let main = read(&index)?;
+    let (bases, index) = sources();
+    let main = read_index(&bases, &index)?;
     let mut also = Vec::new();
     for name in &main.also {
         if !safe_name(name) {
             bail!("The model index has unsafe names");
         }
-        also.push(read(&format!("{base}/{name}"))?);
+        also.push(read_index(&bases, name)?);
     }
     let mut all = expand_manifest(main, &also, !overridden);
     all.retain(runs_here);
-    Ok((base, all))
+    Ok((bases, all))
 }
 
 /// Are all of the model's files on disk, at their full size?
@@ -510,7 +529,8 @@ pub fn use_version(root: &Path, version: &str) -> Result<()> {
     activate(root, version)
 }
 
-fn file_url(base: &str, file: &File) -> Result<String> {
+/// The addresses to try for one file.
+fn file_urls(bases: &[String], file: &File) -> Result<Vec<String>> {
     match file.url.as_deref() {
         Some(url) => {
             let ok = url.starts_with("https://")
@@ -519,9 +539,9 @@ fn file_url(base: &str, file: &File) -> Result<String> {
             if !ok {
                 bail!("Unsafe download URL for {}", file.name);
             }
-            Ok(url.to_owned())
+            Ok(vec![url.to_owned()])
         }
-        None => Ok(format!("{base}/{}", file.name)),
+        None => Ok(in_each(bases, &file.name)),
     }
 }
 
@@ -531,7 +551,7 @@ pub fn pull_one(
     version: &str,
     progress: &mut dyn FnMut(&str, u64, u64),
 ) -> Result<String> {
-    let (base, all) = published()?;
+    let (bases, all) = published()?;
     if !all.iter().any(|m| m.version == version) {
         bail!("That model is no longer published; try again later");
     }
@@ -540,8 +560,9 @@ pub fn pull_one(
         &all,
         Some(&|m: &Manifest| m.version == version),
         &mut |file, part, progress| {
-            let url = file_url(&base, file)?;
-            download(&url, part, file.size, progress)
+            first_working(&file_urls(&bases, file)?, |url| {
+                download(url, part, file.size, progress)
+            })
         },
         progress,
     )?;
@@ -553,13 +574,14 @@ pub fn pull_one(
 /// Download the newer versions of the kinds of model on disk (or the new replacement main
 /// model when existing engines are retired), keeping the active model where still published.
 pub fn pull_updates(root: &Path, progress: &mut dyn FnMut(&str, u64, u64)) -> Result<String> {
-    let (base, all) = published()?;
+    let (bases, all) = published()?;
     pull_updates_from(
         root,
         &all,
         &mut |file, part, p| {
-            let url = file_url(&base, file)?;
-            download(&url, part, file.size, p)
+            first_working(&file_urls(&bases, file)?, |url| {
+                download(url, part, file.size, p)
+            })
         },
         progress,
     )
@@ -1045,12 +1067,9 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Blocking HTTPS GET that follows GitHub's redirect to its download CDN.
+/// Blocking HTTPS GET that follows redirects to where the file is.
 pub(crate) fn http_get(url: &str) -> Result<Box<dyn Read + Send>> {
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(concat!("3yiddish/", env!("CARGO_PKG_VERSION")))
-        .build()?;
-    let response = client
+    let response = crate::http::downloads()?
         .get(url)
         .send()?
         .error_for_status()
@@ -1073,11 +1092,7 @@ pub(crate) fn download(
     if have == size {
         return Ok(());
     }
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(concat!("3yiddish/", env!("CARGO_PKG_VERSION")))
-        .timeout(None)
-        .build()?;
-    let mut response = client
+    let mut response = crate::http::downloads()?
         .get(url)
         .header("Range", format!("bytes={have}-"))
         .send()?
@@ -1099,6 +1114,9 @@ pub(crate) fn download(
         out.write_all(&buf[..n])?;
         done += n as u64;
         if done > size {
+            // Not the published file: the next try starts over.
+            drop(out);
+            let _ = std::fs::remove_file(part);
             bail!("Download is larger than the index says");
         }
         progress(done);
@@ -1389,9 +1407,49 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// Answers each request in turn with the next body, whatever was asked for.
+    fn serve(bodies: Vec<&'static str>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for body in bodies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let size = body.len();
+                let head =
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close");
+                let _ = write!(stream, "{head}\r\n\r\n{body}");
+            }
+        });
+        base
+    }
+
     #[test]
-    fn file_url_prefers_explicit_url_and_rejects_insecure_schemes() {
-        let base = "https://github.com/TripleU613/3Yiddish/releases/download/model-latest";
+    fn the_next_source_is_used_when_the_first_fails() {
+        let good = r#"{"version": "7", "files": []}"#;
+        // Nobody there, then a page that is no index (a web filter's), then the real one.
+        let bases = [
+            "http://127.0.0.1:9".to_owned(),
+            serve(vec!["<html>blocked</html>"]),
+            serve(vec![good]),
+        ];
+        assert_eq!(read_index(&bases, INDEX).unwrap().version, "7");
+        // None works: the first one's error is told.
+        let error = read_index(&bases[..1], INDEX).unwrap_err();
+        assert!(plain_error(&error).contains("No internet"));
+    }
+
+    #[test]
+    fn an_oversized_download_is_not_kept() {
+        let part = std::env::temp_dir().join(format!("3y-part-{}", uuid::Uuid::new_v4()));
+        let url = format!("{}/m.bin", serve(vec!["too long"]));
+        assert!(download(&url, &part, 3, &mut |_| ()).is_err());
+        assert!(!part.exists());
+    }
+
+    #[test]
+    fn file_urls_prefer_explicit_url_and_rejects_insecure_schemes() {
+        let bases = SOURCES.map(str::to_owned);
         let hf = File {
             role: "transcribe".into(),
             name: "model.gguf".into(),
@@ -1402,8 +1460,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            file_url(base, &hf).unwrap(),
-            "https://huggingface.co/TripleU613/3Yiddish-Frontier-7B/resolve/main/model.gguf"
+            file_urls(&bases, &hf).unwrap(),
+            ["https://huggingface.co/TripleU613/3Yiddish-Frontier-7B/resolve/main/model.gguf"]
         );
 
         let local_test = File {
@@ -1413,8 +1471,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            file_url(base, &local_test).unwrap(),
-            "http://127.0.0.1:8000/model.gguf"
+            file_urls(&bases, &local_test).unwrap(),
+            ["http://127.0.0.1:8000/model.gguf"]
         );
 
         let fallback = File {
@@ -1424,8 +1482,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            file_url(base, &fallback).unwrap(),
-            format!("{base}/vad.bin")
+            file_urls(&bases, &fallback).unwrap(),
+            [
+                "https://3yiddish.tripleu.org/dl/model-latest/vad.bin",
+                "https://gitlab.com/TripleU613/3Yiddish/-/releases/model-latest/downloads/vad.bin"
+            ]
         );
 
         for bad in ["http://example.com/model.gguf", "file:///etc/passwd"] {
@@ -1435,7 +1496,7 @@ mod tests {
                 url: Some(bad.into()),
                 ..Default::default()
             };
-            assert!(file_url(base, &f).is_err(), "{bad} should be rejected");
+            assert!(file_urls(&bases, &f).is_err(), "{bad} should be rejected");
         }
     }
 

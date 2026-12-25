@@ -1,6 +1,6 @@
 [package]
 name = "three-yiddish"
-version = "0.9.8"
+version = "0.9.11"
 edition = "2024"
 publish = false
 license = "PolyForm-Noncommercial-1.0.0"
@@ -8,7 +8,7 @@ description = "Shreiber's engine: on-device Yiddish speech to text"
 
 [dependencies]
 anyhow = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "rustls-tls-native-roots", "blocking"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

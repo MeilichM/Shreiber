@@ -6,6 +6,7 @@ pub mod audio;
 pub mod dictate;
 pub mod freebench;
 pub mod frontier;
+pub mod http;
 pub mod model;
 #[cfg(feature = "omni")]
 pub(crate) mod omni;
