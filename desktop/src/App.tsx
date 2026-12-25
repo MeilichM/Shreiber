@@ -400,7 +400,6 @@ export default function App() {
   // ---- Model ----
   async function pull() {
     setPulling(true);
-    setPullError(null);
     setProgress(null);
     try {
       const version = await api.pullModel();
@@ -410,8 +409,7 @@ export default function App() {
       toast.success(`Speech model ${version} is ready`);
       api.warm().catch((e) => toast.error(message(e)));
     } catch (e) {
-      setPullError(message(e));
-      if (ready) toast.error(message(e));
+      toast.error(message(e));
     } finally {
       setPulling(false);
     }
@@ -481,12 +479,14 @@ export default function App() {
     }
   }
 
-  /** A model from the menu that is not here yet, after its download was agreed to. */
+  /** A model that is not here yet: picked on the first run, or from the menu after its
+      download was agreed to. */
   async function download(model: Listed) {
     setAsking(null);
     if (pulling || recording) return;
     setPulling(true);
     setDownloading(model.label);
+    setPullError(null);
     setProgress(null);
     try {
       await api.downloadModel(model.version);
@@ -497,7 +497,9 @@ export default function App() {
       toast.success(`Now using ${modelName(model.label)}.`);
       api.warm().catch((e) => toast.error(message(e)));
     } catch (e) {
-      toast.error(message(e));
+      // The first-run screen shows it in place, and keeps it there.
+      if (ready) toast.error(message(e));
+      else setPullError(message(e));
     } finally {
       setPulling(false);
       setDownloading(null);
@@ -763,7 +765,7 @@ export default function App() {
           them with a heavy blur; the last message can still scroll clear above it. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
       {status && !ready ? (
-        <ModelSetup progress={progress} busy={pulling} error={pullError} onDownload={pull} />
+        <ModelSetup models={catalog} progress={progress} busy={pulling} error={pullError} onDownload={download} />
       ) : view === "contribute" ? (
         <ContributeView ready={ready} />
       ) : (

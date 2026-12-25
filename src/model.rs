@@ -1077,26 +1077,78 @@ pub(crate) fn http_get(url: &str) -> Result<Box<dyn Read + Send>> {
     Ok(Box::new(response))
 }
 
-/// Download with resume: continues a `.part` file with an HTTP Range request.
+/// Said when a download that was going keeps being cut off.
+const STOPPED: &str =
+    "The download keeps getting cut off. Try again: it picks up where it left off";
+/// How often in a row a download that was cut off is picked up again without getting further.
+const RETRIES: u32 = 5;
+/// The wait before the first of those; each next one waits that much longer.
+const RETRY_WAIT: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(test) { 0 } else { 2 });
+
+/// Download with resume: continues a `.part` file. A connection that is cut off on the way
+/// (common with files of several GB) is picked up again by itself; it only gives up when
+/// nothing more arrives. One that never started fails at once.
 pub(crate) fn download(
     url: &str,
     part: &Path,
     size: u64,
     progress: &mut dyn FnMut(u64),
 ) -> Result<()> {
-    let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
-    if have > size {
+    let (mut furthest, mut started, mut tries) = (part_len(part), false, 0);
+    loop {
+        let Some(cut_off) = download_rest(url, part, size, progress)? else {
+            return Ok(());
+        };
+        let have = part_len(part);
+        if have > furthest {
+            (furthest, started, tries) = (have, true, 0);
+        }
+        if !started {
+            return Err(cut_off);
+        }
+        if tries == RETRIES {
+            return Err(match crate::http::explain(&cut_off) {
+                Some(_) => cut_off,
+                None => cut_off.context(STOPPED),
+            });
+        }
+        tries += 1;
+        std::thread::sleep(RETRY_WAIT * tries);
+    }
+}
+
+fn part_len(part: &Path) -> u64 {
+    std::fs::metadata(part).map(|m| m.len()).unwrap_or(0)
+}
+
+/// One request for what is still missing of a `.part` file (an HTTP Range request).
+/// `Ok(None)`: the file is whole. `Ok(Some(why))`: the connection failed or was cut off, so
+/// asking again may help. `Err`: asking again would not.
+fn download_rest(
+    url: &str,
+    part: &Path,
+    size: u64,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Option<anyhow::Error>> {
+    if part_len(part) > size {
         std::fs::remove_file(part)?;
     }
-    let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    let have = part_len(part);
     if have == size {
-        return Ok(());
+        return Ok(None);
     }
-    let mut response = crate::http::downloads()?
+    let sent = crate::http::downloads()?
         .get(url)
         .header("Range", format!("bytes={have}-"))
-        .send()?
-        .error_for_status()?;
+        .send();
+    let mut response = match sent {
+        Ok(response) if response.status().is_server_error() => {
+            return Ok(response.error_for_status().err().map(Into::into));
+        }
+        Ok(response) => response.error_for_status()?,
+        Err(error) => return Ok(Some(error.into())),
+    };
     let resumed = response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     let mut out = std::fs::OpenOptions::new()
         .create(true)
@@ -1107,10 +1159,12 @@ pub(crate) fn download(
     let mut done = if resumed { have } else { 0 };
     let mut buf = vec![0u8; 1 << 20];
     loop {
-        let n = response.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
+        let n = match response.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Ok(Some(error.into())),
+        };
         out.write_all(&buf[..n])?;
         done += n as u64;
         if done > size {
@@ -1122,10 +1176,7 @@ pub(crate) fn download(
         progress(done);
     }
     out.flush()?;
-    if done != size {
-        bail!("Download stopped early; run it again to resume");
-    }
-    Ok(())
+    Ok((done != size).then(|| anyhow::anyhow!("the connection was closed early")))
 }
 
 #[cfg(test)]
@@ -1445,6 +1496,47 @@ mod tests {
         let url = format!("{}/m.bin", serve(vec!["too long"]));
         assert!(download(&url, &part, 3, &mut |_| ()).is_err());
         assert!(!part.exists());
+    }
+
+    /// Serves `body`, at most `most` bytes a request, honoring Range, for `requests` requests.
+    fn serve_in_pieces(body: &'static str, most: usize, requests: usize) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let asked = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let from = asked.split("bytes=").nth(1).unwrap();
+                let from: usize = from.split('-').next().unwrap().parse().unwrap();
+                let rest = &body[from..];
+                let size = rest.len();
+                // Promises the rest, then hangs up after `most` bytes.
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n{}",
+                    &rest[..size.min(most)]
+                );
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn a_download_that_is_cut_off_picks_itself_up() {
+        let part = std::env::temp_dir().join(format!("3y-part-{}", uuid::Uuid::new_v4()));
+        // More cuts than RETRIES: each piece that arrives starts the count over.
+        let body = "0123456789abcdefghij";
+        let url = format!("{}/m.bin", serve_in_pieces(body, 2, 10));
+        download(&url, &part, 20, &mut |_| ()).unwrap();
+        assert_eq!(std::fs::read_to_string(&part).unwrap(), body);
+        std::fs::remove_file(&part).unwrap();
+        // Cut off for good: what arrived is kept for the next try.
+        let url = format!("{}/m.bin", serve_in_pieces(body, 5, 1));
+        assert!(download(&url, &part, 20, &mut |_| ()).is_err());
+        assert_eq!(std::fs::read_to_string(&part).unwrap(), "01234");
+        std::fs::remove_file(&part).unwrap();
     }
 
     #[test]

@@ -1,4 +1,5 @@
-import { Download, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { ChevronDown, Download, ShieldCheck } from "lucide-react";
 import type { Progress as Downloading, Listed } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 
 /** Sizes in MB of a million bytes, as model downloads give them. */
@@ -21,18 +29,25 @@ export function modelName(label: string) {
   return ["Whisper", "Omnilingual"].includes(label) ? `our ${label}-based model` : `the ${label} model`;
 }
 
-/** First run: the speech model is not on this computer yet. */
+/** First run: no speech model is on this computer yet. Any can be picked; the smallest is
+    picked already, so there is something to work with soon. */
 export function ModelSetup({
+  models,
   progress,
   busy,
   error,
   onDownload,
 }: {
+  /** The models to pick from, the main one first; empty while the list is being read. */
+  models: Listed[];
   progress: Downloading | null;
   busy: boolean;
   error: string | null;
-  onDownload: () => void;
+  onDownload: (model: Listed) => void;
 }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const smallest = models.reduce<Listed | null>((a, m) => (a && a.size <= m.size ? a : m), null);
+  const model = models.find((m) => m.version === picked) ?? smallest;
   const share = progress && progress.total ? (progress.done / progress.total) * 100 : 0;
   return (
     <div className="flex flex-1 items-center justify-center p-6">
@@ -49,11 +64,45 @@ export function ModelSetup({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <h2 className="text-lg font-semibold tracking-tight">One step: the speech model</h2>
+          <h2 className="text-lg font-semibold tracking-tight">One step: pick a speech model</h2>
           <p className="text-sm text-muted-foreground">
-            To do that, Shreiber needs its speech model, Frontier 7B, about 5.9 GB, downloaded
-            once. It is big: a good time for a coffee.
+            Shreiber needs one to write what it hears. Start with a small one and you can begin
+            soon; the others can be downloaded any time from the Model menu at the top.
           </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="lg"
+                className="w-full justify-start"
+                disabled={busy || !model}
+                aria-label={model ? `Speech model: ${model.label}` : "Speech model"}
+              >
+                {model ? <ModelRow model={model} /> : "Loading the list of models…"}
+                <ChevronDown className={model ? "opacity-60" : "ms-auto opacity-60"} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+              <DropdownMenuRadioGroup value={model?.version} onValueChange={setPicked}>
+                {models.map((m) => (
+                  <DropdownMenuRadioItem key={m.version} value={m.version}>
+                    <ModelRow model={m} />
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {model && model === smallest && (
+            <p className="text-xs text-muted-foreground">The smallest download: a good one to start with.</p>
+          )}
+          {model && model !== smallest && model.size > 2_000_000_000 && (
+            <p className="text-xs text-muted-foreground">
+              A big download, and slow without a graphics card.
+            </p>
+          )}
         </div>
 
         {busy && progress ? (
@@ -67,8 +116,8 @@ export function ModelSetup({
             </div>
           </div>
         ) : (
-          <Button onClick={onDownload} disabled={busy} size="lg">
-            <Download /> {busy ? "Starting…" : "Download the model"}
+          <Button onClick={() => model && onDownload(model)} disabled={busy || !model} size="lg">
+            <Download /> {busy ? "Starting…" : error ? "Try again" : "Download"}
           </Button>
         )}
 
@@ -77,6 +126,17 @@ export function ModelSetup({
         <p className="text-xs text-muted-foreground">It is checked after download.</p>
       </div>
     </div>
+  );
+}
+
+/** A model in the first-run picker: its name, what it is good at, and its size. */
+function ModelRow({ model }: { model: Listed }) {
+  return (
+    <>
+      {model.label}
+      {model.tag && <span className="truncate text-xs font-normal text-muted-foreground">{model.tag}</span>}
+      <span className="ms-auto ps-3 text-xs font-normal text-muted-foreground tabular-nums">{mb(model.size)}</span>
+    </>
   );
 }
 

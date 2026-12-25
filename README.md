@@ -29,8 +29,9 @@ app out of them.
 | **Linux** (any) | [Shreiber-linux-x64.AppImage](https://github.com/MeilichM/Shreiber/releases/latest/download/Shreiber-linux-x64.AppImage) |
 | **Linux** (Ubuntu, Debian, Mint) | [Shreiber-linux-x64.deb](https://github.com/MeilichM/Shreiber/releases/latest/download/Shreiber-linux-x64.deb) |
 
-The first time you open it, Shreiber downloads its speech model (about 5.9 GB, once). It's
-quick with a graphics card and slower without one.
+The first time you open it, pick a speech model to download (once). Start with the small one,
+Whisper-turbo (575 MB), and add others any time from the **Model** menu. The biggest ones
+(5.9 to 8.6 GB) are quick with a graphics card and slower without one.
 
 Coming from 3Yiddish Desktop? It's the same app, renamed. Just update: everything carries over.
 
