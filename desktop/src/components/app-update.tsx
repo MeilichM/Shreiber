@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowDownToLine, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,8 @@ import { api, message } from "@/lib/api";
 
 /** How often a long-running app looks again (it often sits in the tray for days). */
 const EVERY = 6 * 60 * 60 * 1000;
+/** Opening the window looks too, but not again this soon (switching between programs). */
+const REST = 60 * 1000;
 
 /**
  * The Update button: there only when GitHub has a newer version of the app. One click
@@ -19,10 +22,21 @@ export function AppUpdate({ busy }: { busy: boolean }) {
   const [percent, setPercent] = useState<number | null>(null);
 
   useEffect(() => {
-    const look = () => api.updateCheck().then(setVersion).catch(() => {});
-    void look();
+    let last = 0;
+    const look = () => {
+      last = Date.now();
+      api.updateCheck().then(setVersion).catch(() => {});
+    };
+    look();
     const timer = setInterval(look, EVERY);
-    return () => clearInterval(timer);
+    // The window comes to the front: opened from the tray, or switched to.
+    const off = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+      if (focused && Date.now() - last >= REST) look();
+    });
+    return () => {
+      clearInterval(timer);
+      void off.then((f) => f());
+    };
   }, []);
 
   useEffect(() => {
