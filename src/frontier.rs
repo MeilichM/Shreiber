@@ -29,6 +29,7 @@ unsafe extern "C" {
     ) -> *mut FrontierCtx;
     fn frontier_free(ctx: *mut FrontierCtx);
     fn frontier_is_gpu(ctx: *const FrontierCtx) -> c_int;
+    fn frontier_was_cut(ctx: *const FrontierCtx) -> c_int;
     fn frontier_transcribe(
         ctx: *mut FrontierCtx,
         pcm_16khz: *const c_float,
@@ -212,6 +213,51 @@ fn find_quietest_pause(pcm: &[f32], lo: usize, hi: usize) -> Option<usize> {
     Some(lo + best_frame * PAUSE_FRAME_SAMPLES + win_len / 2)
 }
 
+/// The part with sound in it, with 0.1 s kept on each side. The model makes words up for a
+/// silent stretch, and can get stuck repeating them.
+fn trim_silence(pcm: &[f32]) -> &[f32] {
+    const FLOOR: f32 = 0.002;
+    const KEEP: usize = SAMPLE_RATE / 10;
+    let Some(first) = pcm.iter().position(|s| s.abs() >= FLOOR) else {
+        return &[];
+    };
+    let last = pcm
+        .iter()
+        .rposition(|s| s.abs() >= FLOOR)
+        .unwrap_or(pcm.len() - 1);
+    &pcm[first.saturating_sub(KEEP)..(last + 1 + KEEP).min(pcm.len())]
+}
+
+/// A piece shorter than this is not split again when the model stops early in it.
+const RETRY_MIN_SAMPLES: usize = 4 * SAMPLE_RATE;
+
+/// Transcribe `pcm` with `run`, which also says whether the model stopped before the end of
+/// the sound (stuck repeating itself, or out of room). Then what came after is missing, so
+/// each half, cut at a pause, is heard by itself.
+fn whole_text(
+    pcm: &[f32],
+    run: &mut impl FnMut(&[f32]) -> Result<(String, bool)>,
+) -> Result<String> {
+    let pcm = trim_silence(pcm);
+    if pcm.is_empty() {
+        return Ok(String::new());
+    }
+    let (text, cut) = run(pcm)?;
+    if !cut || pcm.len() < RETRY_MIN_SAMPLES {
+        return Ok(text);
+    }
+    let third = pcm.len() / 3;
+    let at = find_quietest_pause(pcm, third, pcm.len() - third).unwrap_or(pcm.len() / 2);
+    let halves = [whole_text(&pcm[..at], run)?, whole_text(&pcm[at..], run)?];
+    let joined = halves.join(" ").trim().to_owned();
+    let words = |t: &str| t.split_whitespace().count();
+    Ok(if words(&joined) >= words(&text) {
+        joined
+    } else {
+        text
+    })
+}
+
 /// Inspect a Frontier GGUF file's metadata, tensor dtype breakdown, and size without loading weights.
 pub fn inspect(path: &Path) -> Result<serde_json::Value> {
     let path_str = path.to_str().context("GGUF path is not valid UTF-8")?;
@@ -324,7 +370,8 @@ impl Engine {
         }
     }
 
-    fn run_on(handle: &Handle, pcm: &[f32]) -> Result<String> {
+    /// The text, and whether the model stopped before the end of the sound.
+    fn run_once(handle: &Handle, pcm: &[f32]) -> Result<(String, bool)> {
         let n_samples = c_int::try_from(pcm.len()).context("Audio recording too long")?;
         let mut out_buf = vec![0u8; 65_536];
         let mut err_buf = [0u8; 1024];
@@ -354,7 +401,14 @@ impl Engine {
             .iter()
             .position(|&b| b == 0)
             .unwrap_or(out_buf.len());
-        Ok(String::from_utf8_lossy(&out_buf[..nul]).trim().to_owned())
+        let text = String::from_utf8_lossy(&out_buf[..nul]).trim().to_owned();
+        // SAFETY: the handle is live; it is used by one transcription at a time (`loaded`).
+        let cut = unsafe { frontier_was_cut(handle.0.as_ptr()) } != 0;
+        Ok((text, cut))
+    }
+
+    fn run_on(handle: &Handle, pcm: &[f32]) -> Result<String> {
+        whole_text(pcm, &mut |part| Self::run_once(handle, part))
     }
 
     /// Transcribe 16 kHz mono float32 audio into UTF-8 Yiddish text, chunking audio >35s at pauses.
@@ -379,19 +433,9 @@ impl Engine {
         let multi = ranges.len() > 1;
         let mut parts = Vec::with_capacity(ranges.len());
         for (start, end) in ranges {
-            let mut slice = &pcm[start..end];
-            if multi {
-                if !crate::asr::loud_enough(slice) {
-                    continue;
-                }
-                let first_voice = slice.iter().position(|s| s.abs() >= 0.002).unwrap_or(0);
-                let last_voice = slice
-                    .iter()
-                    .rposition(|s| s.abs() >= 0.002)
-                    .unwrap_or(slice.len().saturating_sub(1));
-                let trim_lo = first_voice.saturating_sub(1_600);
-                let trim_hi = (last_voice + 1 + 1_600).min(slice.len());
-                slice = &slice[trim_lo..trim_hi];
+            let slice = &pcm[start..end];
+            if multi && !crate::asr::loud_enough(slice) {
+                continue;
             }
             let text = match Self::run_on(&loaded.handle, slice) {
                 Err(e) if loaded.unproven_gpu => {
@@ -474,6 +518,40 @@ mod tests {
         for (a, b) in c_chunks {
             assert!(b - a <= CHUNK_TAIL_MAX_SAMPLES);
         }
+    }
+
+    #[test]
+    fn silence_around_speech_is_trimmed() {
+        assert!(trim_silence(&[0.0; 5000]).is_empty());
+        let mut take = vec![0.0f32; 10 * SAMPLE_RATE];
+        take[2 * SAMPLE_RATE..4 * SAMPLE_RATE].fill(0.2);
+        assert_eq!(trim_silence(&take).len(), 2 * SAMPLE_RATE + SAMPLE_RATE / 5);
+    }
+
+    #[test]
+    fn a_cut_off_piece_is_heard_again_in_halves() {
+        let take = vec![0.2f32; 20 * SAMPLE_RATE];
+        // Stops early on anything over 15 s; else writes one word per second.
+        let mut heard = Vec::new();
+        let text = whole_text(&take, &mut |p| {
+            heard.push(p.len());
+            let cut = p.len() > 15 * SAMPLE_RATE;
+            let words = if cut { 3 } else { p.len() / SAMPLE_RATE };
+            Ok((vec!["א"; words].join(" "), cut))
+        })
+        .unwrap();
+        assert_eq!(heard.len(), 3);
+        assert_eq!(heard[1] + heard[2], take.len());
+        assert!(text.split_whitespace().count() >= 18);
+
+        // Always stuck: gives up at short pieces instead of splitting forever.
+        let mut calls = 0;
+        whole_text(&take, &mut |_| {
+            calls += 1;
+            Ok((String::new(), true))
+        })
+        .unwrap();
+        assert!(calls < 40);
     }
 
     #[test]

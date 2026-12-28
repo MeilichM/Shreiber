@@ -21,6 +21,9 @@ void frontier_free(frontier_ctx * ctx);
 
 int frontier_is_gpu(const frontier_ctx * ctx);
 
+// 1 when the last transcription stopped before the end of the sound.
+int frontier_was_cut(const struct frontier_ctx * ctx);
+
 int frontier_transcribe(
     frontier_ctx * ctx,
     const float  * pcm_16khz,

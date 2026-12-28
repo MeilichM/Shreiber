@@ -1,7 +1,7 @@
 //! Microphone and speaker, through rodio/cpal directly: no ffmpeg or ffplay needed.
 
-/// The longest single recording.
-pub const MAX_SECONDS: u32 = 120;
+/// The longest single recording (`asr::decode` takes a little more than this).
+pub const MAX_SECONDS: u32 = 600;
 
 pub use native::*;
 
@@ -19,6 +19,9 @@ mod native {
     use super::MAX_SECONDS;
     /// The longest to wait after Stop for audio still on its way from the system.
     const MAX_WAIT_MS: u64 = 2500;
+    /// How long the microphone goes on after Stop: people let go of the key while still saying
+    /// the last word.
+    const TAIL_MS: u64 = 300;
     /// How much sound from just before a take began is kept as its start.
     const LEAD_MS: usize = 200;
 
@@ -277,7 +280,7 @@ mod native {
 
         /// Stop and return 16 kHz mono samples. Sound reaches the app a little late, in
         /// portions, so the last words are still on their way at Stop: wait for the portions
-        /// that hold them (a blink, normally), never for a fixed time.
+        /// that hold them, and for the end of a word still being said (`TAIL_MS`).
         pub fn stop(mut self) -> Result<Vec<f32>> {
             let stopped = Instant::now();
             let arrived = |after: Instant| {
@@ -287,7 +290,7 @@ mod native {
                     .is_ok_and(|t| t.last.is_some_and(|last| last > after))
             };
             let gap = self.mic.tape.lock().map_or(Duration::ZERO, |t| t.gap);
-            let through = stopped + (gap * 2).max(Duration::from_millis(80));
+            let through = stopped + (gap * 2).max(Duration::from_millis(TAIL_MS));
             let give_up = stopped + Duration::from_millis(MAX_WAIT_MS);
             while !arrived(through) && Instant::now() < give_up && self.mic.failed().is_none() {
                 std::thread::sleep(Duration::from_millis(5));
@@ -546,9 +549,10 @@ mod native {
         Ok(device.build_input_stream(
             *config,
             move |d: &[T], _| push(&mut d.iter().map(|s| s.to_sample::<f32>())),
-            // A dropped buffer is not worth stopping for; a device that is gone is.
+            // A dropped buffer is not worth stopping for; anything else ends the stream.
             move |error| {
-                if matches!(error.kind(), rodio::cpal::ErrorKind::DeviceNotAvailable) {
+                use rodio::cpal::ErrorKind as E;
+                if !matches!(error.kind(), E::Xrun | E::RealtimeDenied | E::DeviceChanged) {
                     lost()
                 }
             },

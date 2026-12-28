@@ -1168,6 +1168,8 @@ struct frontier_ctx {
     bool live_prev_loop_hit = false;
 
     int beam_size = 1;
+    // The last transcription stopped before the end of the sound (repeat loop or length limit).
+    bool last_cut = false;
     std::unique_ptr<WordNgramLM> lm;
     float lm_alpha = 0.0f;
     float lm_beta = 0.0f;
@@ -2874,6 +2876,10 @@ extern "C" int frontier_is_gpu(const frontier_ctx * ctx) {
     return (ctx && ctx->is_gpu) ? 1 : 0;
 }
 
+extern "C" int frontier_was_cut(const frontier_ctx * ctx) {
+    return (ctx && ctx->last_cut) ? 1 : 0;
+}
+
 static int pick_kv_bucket(int needed, int max_ctx) {
     int cap = 256;
     while (cap < needed && cap < max_ctx) {
@@ -3330,6 +3336,7 @@ extern "C" int frontier_transcribe_ex(
     }
 
     std::lock_guard<std::mutex> lock(ctx->mu);
+    ctx->last_cut = false;
     struct TaskModeRestorer {
         frontier_ctx * c;
         int saved;
@@ -3636,6 +3643,8 @@ extern "C" int frontier_transcribe_ex(
         return -1;
     }
     const auto t_dec_done = std::chrono::steady_clock::now();
+
+    ctx->last_cut = loop_hit || static_cast<int>(generated.size()) >= max_gen;
 
     const float mean_lp = lp_count > 0 ? static_cast<float>(sum_lp / lp_count) : 0.0f;
     if (out_mean_lp) {

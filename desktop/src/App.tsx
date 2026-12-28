@@ -102,6 +102,11 @@ export default function App() {
   /** The header's top row: what does not fit there gives way (see GIVE_WAY). */
   const topRow = useRef<HTMLDivElement>(null);
   const floating = useRef<HTMLElement>(null);
+  /** The chat was just opened: it stays at its end, without moving, until the person scrolls or
+      a message comes in. `chat` is the scroller this is about. */
+  const opening = useRef<{ chat: HTMLElement | null; on: boolean }>({ chat: null, on: false });
+  /** What the chat last scrolled for. */
+  const shown = useRef({ count: entries.length, recording });
   /** How tall the floating composer is: the chat leaves that much room under the last message. */
   const [under, setUnder] = useState(0);
   /** The chat's scrollbar width: the composer leaves it free too, so both line up exactly. */
@@ -203,9 +208,29 @@ export default function App() {
     }
   }, [entries]);
 
-  useEffect(() => {
+  // The chat opens at its end, before anything is painted (also coming back from Contribute).
+  useLayoutEffect(() => {
     const el = scroller.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el === opening.current.chat) return;
+    opening.current = { chat: el, on: !!el };
+    if (el) el.scrollTop = el.scrollHeight;
+    if (el && floating.current) setUnder(floating.current.offsetHeight);
+  }, [view, ready, status]);
+  useLayoutEffect(() => {
+    const { chat, on } = opening.current;
+    if (chat && on) chat.scrollTop = chat.scrollHeight;
+  }, [under]);
+
+  // A new message or take scrolls into view: smoothly when seen, at once in a hidden window
+  // (the animation would otherwise wait, and play when the window is opened).
+  useLayoutEffect(() => {
+    if (shown.current.count === entries.length && shown.current.recording === recording) return;
+    shown.current = { count: entries.length, recording };
+    const el = scroller.current;
+    if (!el) return;
+    const seen = document.visibilityState === "visible";
+    opening.current.on = !seen;
+    el.scrollTo({ top: el.scrollHeight, behavior: seen ? "smooth" : "instant" });
   }, [entries.length, recording]);
 
   // The top row refits when the window resizes, and after every render (buttons come and go).
@@ -227,6 +252,8 @@ export default function App() {
     const measure = () => {
       setUnder(el.offsetHeight);
       setGutter(chat ? chat.offsetWidth - chat.clientWidth : 0);
+      // Still opening: a change of height (a font, the window's width) leaves it at its end.
+      if (chat && opening.current.on) chat.scrollTop = chat.scrollHeight;
     };
     const watch = new ResizeObserver(measure);
     watch.observe(el);
@@ -314,8 +341,10 @@ export default function App() {
     const timer = setInterval(async () => {
       const l = await api.recordLevel();
       if (l.failed) {
-        toast.error(l.failed);
-        cancel();
+        // What was said before the microphone stopped is still transcribed. One that never
+        // opened has nothing to keep, and `stop` says why.
+        clearInterval(timer);
+        void stop();
         return;
       }
       setSeconds(l.seconds);
@@ -326,7 +355,7 @@ export default function App() {
       }
     }, 60);
     return () => clearInterval(timer);
-  }, [recording, cancel, stop]);
+  }, [recording, stop]);
 
   // Hold Space to talk; Esc cancels. (Contribute has its own keys.)
   useEffect(() => {
@@ -769,7 +798,13 @@ export default function App() {
       ) : view === "contribute" ? (
         <ContributeView ready={ready} />
       ) : (
-        <main ref={scroller} className="flex-1 overflow-y-auto overscroll-contain">
+        <main
+          ref={scroller}
+          onWheel={() => (opening.current.on = false)}
+          onPointerDown={() => (opening.current.on = false)}
+          onKeyDown={() => (opening.current.on = false)}
+          className="flex-1 overflow-y-auto overscroll-contain"
+        >
           <div
             className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6"
             style={{ paddingBottom: under + 24 }}
