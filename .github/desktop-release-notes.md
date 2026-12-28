@@ -19,7 +19,19 @@ The [README](https://github.com/MeilichM/Shreiber#download) shows how to get pas
 recording; TripleU's speech models (Frontier 7B, v3 and v4, Whisper, Omnilingual); push-to-talk that types Yiddish into any
 program (F9 by default); opt-in Contribute; light and dark mode.
 
-**New in 0.9.12: pick your first speech model.**
+**New in 0.9.13: the whole recording, and no more scrolling at start.**
+- **Missing text is fixed.** On a recording with a silent stretch, Frontier could get stuck
+  repeating itself, and the rest of the text, or all of it, was thrown away. The silence is now
+  left out, and a part the model gets stuck on is transcribed again in smaller pieces.
+- **Recordings can be 10 minutes long.** They used to stop by themselves after 2 minutes.
+- The microphone stays on for a moment after you let go, so the last word is not cut off.
+- If the microphone stops working while you record in the window, what you said until then is
+  transcribed instead of thrown away.
+- **The app opens at your newest recording**, instead of starting at the first one and scrolling
+  all the way down.
+- The speech models are the same as in 0.9.12.
+
+**0.9.12: pick your first speech model.**
 - The first screen now has a drop-down of every speech model with its size, instead of only the
   5.9 GB one. The smallest, Whisper-turbo (575 MB), is picked already, so you can start soon and
   download any other model later from the **Model** menu.
